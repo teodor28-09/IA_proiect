@@ -16,10 +16,13 @@ Model:
     "log-distance path loss" folosit pentru propagarea in interior.
   - Un punct este ACOPERIT daca semnalul este >= PRAG_SEMNAL.
 
-Fitness (de MAXIMIZAT):
-  procentul din suprafata apartamentului care este acoperita.
+Doua functii de fitness (ambele de MAXIMIZAT):
+  1. fitness_acoperire     - procentul din suprafata apartamentului care este acoperita
+                             ("cat mai multa suprafata cu semnal bun")
+  2. fitness_semnal_minim  - semnalul din cel mai slab punct al apartamentului, in dBm
+                             ("niciun colt fara semnal" - criteriu max-min)
 
-Fitness-ul nu are o formula analitica simpla: pentru fiecare pozitie a
+Niciuna nu are o formula analitica simpla: pentru fiecare pozitie a
 routerului se verifica, pentru mii de puncte, ce pereti sunt intersectati
 de linia router-punct.
 """
@@ -147,9 +150,9 @@ def calculeaza_semnal(router, puncte=PUNCTE):
     return P_TX - pierdere_distanta - pierdere_pereti
 
 
-def fitness(pozitie):
+def fitness_acoperire(pozitie):
     """
-    FUNCTIA DE FITNESS pentru PSO.
+    FUNCTIA DE FITNESS 1.
     pozitie = [x, y] a routerului.
     Intoarce procentul de suprafata acoperita (0..100) - de maximizat.
     """
@@ -158,12 +161,30 @@ def fitness(pozitie):
     return 100.0 * np.mean(acoperit)
 
 
+def fitness_semnal_minim(pozitie):
+    """
+    FUNCTIA DE FITNESS 2.
+    pozitie = [x, y] a routerului.
+    Intoarce semnalul (dBm) din cel mai slab punct al apartamentului - de maximizat.
+    Ex: -70 este mai bun decat -85, pentru ca cel mai prost colt are semnal mai bun.
+    """
+    semnal = calculeaza_semnal(pozitie)
+    return float(np.min(semnal))
+
+
+# Lista functiilor de fitness disponibile: nume afisat -> (functie, unitate de masura)
+FUNCTII_FITNESS = {
+    "Acoperire (%)": (fitness_acoperire, "%"),
+    "Semnal minim (dBm)": (fitness_semnal_minim, "dBm"),
+}
+
+
 def harta_semnal(pozitie):
     """Semnalul sub forma de matrice 2D (pentru desenarea unui heatmap)."""
     return calculeaza_semnal(pozitie).reshape(FORMA_GRILA)
 
 
-def harta_fitness(pas=0.5):
+def harta_fitness(functie_fitness, pas=0.5):
     """
     Calculeaza fitness-ul pentru routere plasate pe o grila (pentru fundalul
     animatiei - arata unde sunt zonele bune si optimele locale).
@@ -174,5 +195,5 @@ def harta_fitness(pas=0.5):
     harta = np.zeros((len(ys), len(xs)))
     for i, y in enumerate(ys):
         for j, x in enumerate(xs):
-            harta[i, j] = fitness([x, y])
+            harta[i, j] = functie_fitness([x, y])
     return harta

@@ -8,6 +8,7 @@ Rulare:
     python interfata.py
 
 In fereastra:
+  - alegi functia de fitness (acoperire % / semnal minim)
   - alegi varianta (gbest / lbest social / lbest geografic)
   - setezi numarul de particule si de iteratii
   - apesi "Start"
@@ -44,8 +45,7 @@ def deseneaza_pereti(ax):
 
 class Aplicatie:
     def __init__(self):
-        print("Calculez harta de fundal (cateva secunde)...")
-        self.harta_fitness = problema.harta_fitness(pas=0.5)
+        self.harti_fundal = {}   # harta de fundal pentru fiecare functie de fitness (calculata o data)
         self.ruleaza = False
 
         self.fig = plt.figure(figsize=(14, 8))
@@ -57,20 +57,26 @@ class Aplicatie:
         self.ax_semnal = self.fig.add_axes([0.66, 0.12, 0.31, 0.36])
 
         # --- controale ---
-        ax_radio = self.fig.add_axes([0.04, 0.04, 0.17, 0.17])
+        ax_fitness = self.fig.add_axes([0.03, 0.04, 0.14, 0.17])
+        ax_fitness.set_title("Functia de fitness", fontsize=9)
+        self.radio_fitness = RadioButtons(ax_fitness, list(problema.FUNCTII_FITNESS.keys()))
+        # cand se schimba functia de fitness, redesenam fundalul
+        self.radio_fitness.on_clicked(lambda _: self.deseneaza_plan_gol())
+
+        ax_radio = self.fig.add_axes([0.18, 0.04, 0.14, 0.17])
         ax_radio.set_title("Varianta PSO", fontsize=9)
         self.radio = RadioButtons(ax_radio, list(VARIANTE.keys()))
 
-        ax_part = self.fig.add_axes([0.33, 0.15, 0.06, 0.05])
+        ax_part = self.fig.add_axes([0.40, 0.15, 0.05, 0.05])
         self.txt_particule = TextBox(ax_part, "Particule ", initial="20")
-        ax_iter = self.fig.add_axes([0.33, 0.07, 0.06, 0.05])
+        ax_iter = self.fig.add_axes([0.40, 0.07, 0.05, 0.05])
         self.txt_iteratii = TextBox(ax_iter, "Iteratii ", initial="60")
 
-        ax_start = self.fig.add_axes([0.44, 0.11, 0.07, 0.06])
+        ax_start = self.fig.add_axes([0.47, 0.11, 0.06, 0.06])
         self.btn_start = Button(ax_start, "Start")
         self.btn_start.on_clicked(self.porneste)
 
-        ax_stop = self.fig.add_axes([0.52, 0.11, 0.07, 0.06])
+        ax_stop = self.fig.add_axes([0.54, 0.11, 0.06, 0.06])
         self.btn_stop = Button(ax_stop, "Stop")
         self.btn_stop.on_clicked(self.opreste)
 
@@ -78,10 +84,21 @@ class Aplicatie:
         plt.show()
 
     # ------------------------------------------------------------------
+    def fitness_selectat(self):
+        """Intoarce (nume, functie, unitate) pentru functia de fitness aleasa in interfata."""
+        nume = self.radio_fitness.value_selected
+        functie, unitate = problema.FUNCTII_FITNESS[nume]
+        return nume, functie, unitate
+
     def deseneaza_plan_gol(self):
+        nume, functie, unitate = self.fitness_selectat()
+        if nume not in self.harti_fundal:
+            print(f"Calculez harta de fundal pentru '{nume}' (cateva secunde)...")
+            self.harti_fundal[nume] = problema.harta_fitness(functie, pas=0.5)
+
         ax = self.ax_plan
         ax.clear()
-        ax.imshow(self.harta_fitness, origin="lower", cmap="Greens", alpha=0.6,
+        ax.imshow(self.harti_fundal[nume], origin="lower", cmap="Greens", alpha=0.6,
                   extent=[0, problema.LATIME, 0, problema.INALTIME])
         deseneaza_pereti(ax)
         ax.set_xlim(-0.3, problema.LATIME + 0.3)
@@ -92,7 +109,7 @@ class Aplicatie:
         self.ax_conv.clear()
         self.ax_conv.set_title("Cel mai bun fitness")
         self.ax_conv.set_xlabel("Iteratie")
-        self.ax_conv.set_ylabel("Acoperire (%)")
+        self.ax_conv.set_ylabel(nume)
         self.ax_conv.grid(True)
 
         self.ax_semnal.clear()
@@ -113,9 +130,10 @@ class Aplicatie:
             return
 
         varianta = VARIANTE[self.radio.value_selected]
+        nume_fitness, functie_fitness, unitate = self.fitness_selectat()
 
         # ---- aici se creeaza algoritmul; interfata doar il apeleaza ----
-        pso = PSO(functie_fitness=problema.fitness,
+        pso = PSO(functie_fitness=functie_fitness,
                   limite_min=problema.LIMITE_MIN,
                   limite_max=problema.LIMITE_MAX,
                   nr_particule=nr_particule,
@@ -129,7 +147,6 @@ class Aplicatie:
         ax.legend(loc="upper right", fontsize=8)
         linie_conv, = self.ax_conv.plot([], [], color="tab:blue")
         self.ax_conv.set_xlim(0, nr_iteratii)
-        self.ax_conv.set_ylim(0, 100)
 
         self.ruleaza = True
         for _ in range(nr_iteratii + 1):
@@ -147,9 +164,11 @@ class Aplicatie:
             sageti = ax.quiver(xs, ys, vx, vy, angles="xy", scale_units="xy", scale=1, color="blue", alpha=0.4, width=0.003)
             cel_mai_bun.set_offsets([pso.gbest_pozitie])
 
-            linie_conv.set_data(range(len(pso.istoric_fitness)), pso.istoric_fitness)
+            istoric = pso.istoric_fitness
+            linie_conv.set_data(range(len(istoric)), istoric)
+            self.ax_conv.set_ylim(min(istoric) - 2, max(istoric) + 2)
             ax.set_title(f"{self.radio.value_selected} | iteratia {pso.iteratie} | "
-                         f"cea mai buna acoperire: {pso.gbest_fitness:.1f}% la "
+                         f"cel mai bun: {pso.gbest_fitness:.1f} {unitate} la "
                          f"({pso.gbest_pozitie[0]:.2f}, {pso.gbest_pozitie[1]:.2f}) m")
             plt.pause(0.08)
 
@@ -159,14 +178,15 @@ class Aplicatie:
         self.ruleaza = False
         if plt.fignum_exists(self.fig.number):
             self.deseneaza_semnal(pso.gbest_pozitie)
-            print(f"[{varianta}] Rezultat: router la ({pso.gbest_pozitie[0]:.2f}, "
-                  f"{pso.gbest_pozitie[1]:.2f}) m, acoperire {pso.gbest_fitness:.2f}%")
+            print(f"[{nume_fitness} | {varianta}] Rezultat: router la "
+                  f"({pso.gbest_pozitie[0]:.2f}, {pso.gbest_pozitie[1]:.2f}) m, "
+                  f"fitness {pso.gbest_fitness:.2f} {unitate}")
 
     def deseneaza_semnal(self, pozitie):
         ax = self.ax_semnal
         ax.clear()
         harta = problema.harta_semnal(pozitie)
-        img = ax.imshow(harta, origin="lower", cmap="RdYlGn", vmin=-85, vmax=-35,
+        img = ax.imshow(harta, origin="lower", cmap="RdYlGn", vmin=-95, vmax=-35,
                         extent=[0, problema.LATIME, 0, problema.INALTIME])
         ax.contour(harta, levels=[problema.PRAG_SEMNAL], colors="black",
                    linewidths=1, linestyles="--",
