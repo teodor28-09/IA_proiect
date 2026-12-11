@@ -68,7 +68,6 @@ def copie(particula):
     Fara copie, optimul personal s-ar misca odata cu particula."""
     p = Particula()
     p.pozitie = list(particula.pozitie)
-    p.viteza = list(particula.viteza)
     p.fitness = particula.fitness
     return p
 
