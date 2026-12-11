@@ -17,12 +17,14 @@ din beton, cărămidă și rigips. Algoritmul este testat pe **două funcții de
 | `interfata.py` | **Doar UI-ul**: animația 2D a particulelor, graficul de convergență, harta semnalului. |
 | `comparatie.py` | Rulează fiecare variantă de 30 de ori pe ambele funcții de fitness și compară rezultatele (tabele + grafic). |
 
-Legătura dintre ele este o singură linie:
+Legătura dintre ele (numele urmează structurile de date din curs: Problemă, Parametri, Particulă):
 
 ```python
-pso = PSO(functie_fitness=problema.fitness_acoperire,   # sau problema.fitness_semnal_minim
-          limite_min=..., limite_max=..., varianta="gbest")
-pso.pas()      # o iterație
+pso = PSO(Problema(problema.fitness_acoperire, problema.DOMENII),
+          Parametri(numar_particule=20, numar_iteratii=60),
+          varianta="gbest")
+pso.iteratie()      # o iterație (folosită de animație)
+pso.optimizare()    # toate iterațiile; întoarce optimul social
 ```
 
 ## Instalare și rulare
@@ -35,18 +37,25 @@ python comparatie.py     # comparația gbest / lbest
 
 ## Algoritmul pe scurt (pso.py)
 
-Pentru fiecare particulă și fiecare dimensiune d:
+Urmează pseudocodul din curs (IA05, slide-urile 31–37), cu o singură diferență:
+cursul **minimizează** un cost, iar noi **maximizăm** acoperirea, deci comparațiile
+sunt inversate (`>` în loc de `<`), echivalent cu max f = min −f.
+
+Pentru fiecare particulă, pe rând:
 
 ```
-v[d] = w*v[d] + c1*r1*(pbest[d] - x[d]) + c2*r2*(lider[d] - x[d])
-x[d] = x[d] + v[d]
+v[d] = W*v[d] + C1*r1*(optim_personal[d] - x[d]) + C2*r2*(optim_social[d] - x[d])
+v[d] = limiteaza(v[d], -Vmax[d], Vmax[d])
+x[d] = limiteaza(x[d] + v[d], x_min[d], x_max[d])
+fitness = functie_obiectiv(x)
+dacă fitness > optim_personal.fitness: actualizează optimul personal (și, dacă e cazul, optimul social)
 ```
 
-- `w = 0.729` (inerție), `c1 = c2 = 1.49445`, viteza limitată la 20% din domeniu
-- **lider** = depinde de variantă:
-  - `gbest` – cea mai bună poziție din tot roiul
-  - `lbest_social` – cel mai bun pbest dintre vecinii de index (inel: i−1, i, i+1)
-  - `lbest_geografic` – cel mai bun pbest dintre cele mai apropiate 3 particule în spațiu
+- Parametri (recomandările din curs): `W = 0.73`, `C1 = C2 = 2`, `Vmax[d] = 0.1·(x_max − x_min)`, 20 de particule, viteze inițiale 0
+- **optim social** = depinde de variantă:
+  - `gbest` – optimul întregului roi
+  - `lbest_social` – cel mai bun optim personal dintre vecinii de index (inel: i−1, i, i+1)
+  - `lbest_geografic` – cel mai bun optim personal dintre cele mai apropiate 3 particule în spațiu
 
 ## Modelul de semnal (problema_router.py)
 

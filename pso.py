@@ -2,18 +2,23 @@
 pso.py - Algoritmul de optimizare cu roi de particule (Particle Swarm Optimization).
 
 Fisierul contine DOAR logica algoritmului. Nu stie nimic despre routere,
-grafice sau interfata. Primeste o functie de fitness si limitele spatiului
-de cautare si cauta pozitia cu fitness MAXIM.
+grafice sau interfata. Structura urmeaza cursul (IA05, slide-urile 31-37):
+    Problema   - functia obiectiv si domeniul fiecarui parametru
+    Parametri  - numarul de particule, W, C1, C2, viteza maxima, numarul de iteratii
+    Particula  - pozitie, viteza, fitness, optim personal
+    initializare(), limiteaza(), PSO.iteratie()
 
-Variante implementate:
-    "gbest"            - fiecare particula urmeaza cea mai buna pozitie din TOT roiul
-    "lbest_social"     - fiecare particula urmeaza cea mai buna pozitie dintre
-                         vecinii ei de INDEX (topologie inel: i-1, i, i+1)
-    "lbest_geografic"  - fiecare particula urmeaza cea mai buna pozitie dintre
-                         cele mai APROPIATE particule in spatiu (distanta euclidiana)
+DIFERENTA FATA DE CURS: in curs algoritmul MINIMIZEAZA un cost. Problema noastra
+urmareste MAXIMIZAREA acoperirii, deci comparatiile sunt inversate
+(">" in loc de "<"), lucru echivalent, deoarece max f(x) = min -f(x).
 
-Formulele (varianta standard cu inertie):
-    v = w*v + c1*r1*(pbest - x) + c2*r2*(lider - x)
+Variante implementate (cum se alege optimul social pentru fiecare particula):
+    "gbest"            - optimul intregului roi
+    "lbest_social"     - optimul vecinilor de INDEX (inel: i-1, i, i+1)
+    "lbest_geografic"  - optimul celor mai APROPIATE particule in spatiu
+
+Formulele (slide-ul 25):
+    v = W*v + C1*r1*(optim_personal - x) + C2*r2*(optim_social - x)
     x = x + v
 """
 
@@ -21,169 +26,180 @@ import math
 import random
 
 
+class Problema:
+    """Problema de optimizare: functia obiectiv si domeniul fiecarui parametru."""
+
+    def __init__(self, functie_obiectiv, domenii):
+        self.functie_obiectiv = functie_obiectiv  # primeste o lista [x1, ..., xn], intoarce un numar
+        self.domenii = domenii                    # lista de perechi (x_min, x_max)
+        self.dimensiune = len(domenii)            # numarul de parametri ai functiei obiectiv
+
+    def domeniu(self, i):
+        """Domeniul parametrului i: (x_min, x_max)."""
+        return self.domenii[i]
+
+
+class Parametri:
+    """Parametrii algoritmului (valorile implicite sunt cele recomandate in curs, slide-ul 30)."""
+
+    def __init__(self, numar_particule=20, numar_iteratii=60,
+                 w=0.73, c1=2.0, c2=2.0, alfa=0.1):
+        self.numar_particule = numar_particule  # dimensiunea roiului
+        self.numar_iteratii = numar_iteratii    # criteriul de terminare
+        self.w = w                              # ponderea inertiei
+        self.c1 = c1                            # constanta de acceleratie cognitiva
+        self.c2 = c2                            # constanta de acceleratie sociala
+        self.alfa = alfa                        # viteza maxima = alfa * (x_max - x_min)
+
+
 class Particula:
     """O particula = o solutie candidat care se misca prin spatiul de cautare."""
 
-    def __init__(self, pozitie, viteza):
-        self.pozitie = pozitie            # lista de numere reale, ex: [x, y]
-        self.viteza = viteza              # lista de numere reale, aceeasi dimensiune
-        self.fitness = -math.inf          # fitness-ul pozitiei curente
-        self.best_pozitie = list(pozitie) # pbest: cea mai buna pozitie vizitata
-        self.best_fitness = -math.inf     # fitness-ul lui pbest
+    def __init__(self):
+        self.pozitie = []           # lista de numere reale, ex: [x, y]
+        self.viteza = []            # lista de numere reale, aceeasi dimensiune
+        self.fitness = -math.inf    # valoarea functiei obiectiv in pozitia curenta
+        self.optim_personal = None  # copie a particulei in cea mai buna pozitie vizitata
+
+
+def copie(particula):
+    """Copie a particulei (pozitie, viteza, fitness), folosita pentru optimul
+    personal si optimul social. In pseudocod: "Optim-personal <- particula".
+    Fara copie, optimul personal s-ar misca odata cu particula."""
+    p = Particula()
+    p.pozitie = list(particula.pozitie)
+    p.viteza = list(particula.viteza)
+    p.fitness = particula.fitness
+    return p
+
+
+def limiteaza(valoare, minim, maxim):
+    """Aduce valoarea in intervalul [minim, maxim]."""
+    return min(max(valoare, minim), maxim)
+
+
+def initializare(problema, parametri):
+    """Creeaza roiul: pozitii aleatoare in domeniu, viteze 0 (ca in pseudocodul din curs)."""
+    roi = []
+    for _ in range(parametri.numar_particule):
+        p = Particula()
+        for d in range(problema.dimensiune):
+            x_min, x_max = problema.domeniu(d)
+            p.pozitie.append(random.uniform(x_min, x_max))
+            p.viteza.append(0.0)
+        p.fitness = problema.functie_obiectiv(p.pozitie)
+        p.optim_personal = copie(p)
+        roi.append(p)
+    return roi
 
 
 class PSO:
-    def __init__(self, functie_fitness, limite_min, limite_max,
-                 nr_particule=30, varianta="gbest",
-                 w=0.729, c1=1.49445, c2=1.49445,
+    def __init__(self, problema, parametri, varianta="gbest",
                  marime_vecinatate=3, seed=None):
         """
-        functie_fitness   - functie care primeste o lista [x1, ..., xn] si intoarce un numar
-                            (cu cat mai MARE, cu atat mai bine)
-        limite_min/max    - liste cu limitele fiecarei dimensiuni
+        problema          - obiect Problema
+        parametri         - obiect Parametri
         varianta          - "gbest", "lbest_social" sau "lbest_geografic"
-        w                 - inertia (cat de mult isi pastreaza particula directia)
-        c1                - coeficientul cognitiv (atractia spre propriul pbest)
-        c2                - coeficientul social (atractia spre lider)
-        marime_vecinatate - cate particule are o vecinatate lbest (inclusiv particula insasi)
+        marime_vecinatate - cate particule are o vecinatate lbest (curs: 3 sau 5)
+        seed              - pentru rezultate reproductibile (optional)
         """
         if seed is not None:
             random.seed(seed)
 
-        self.functie_fitness = functie_fitness
-        self.limite_min = limite_min
-        self.limite_max = limite_max
-        self.dimensiune = len(limite_min)
+        self.problema = problema
+        self.parametri = parametri
         self.varianta = varianta
-        self.w = w
-        self.c1 = c1
-        self.c2 = c2
         self.marime_vecinatate = marime_vecinatate
 
-        # Viteza maxima pe fiecare dimensiune = 20% din latimea domeniului.
-        # Fara limitare, particulele pot "exploda" in afara domeniului.
-        self.viteza_max = [0.2 * (limite_max[d] - limite_min[d])
-                           for d in range(self.dimensiune)]
+        # Viteza maxima pe fiecare dimensiune: Vmax_d = alfa * (x_max - x_min)
+        self.viteza_maxima = []
+        for d in range(problema.dimensiune):
+            x_min, x_max = problema.domeniu(d)
+            self.viteza_maxima.append(parametri.alfa * (x_max - x_min))
 
-        # Cea mai buna solutie gasita vreodata de intregul roi
-        self.gbest_pozitie = None
-        self.gbest_fitness = -math.inf
+        self.roi = initializare(problema, parametri)
 
-        self.iteratie = 0
-        self.istoric_fitness = []  # gbest_fitness dupa fiecare iteratie (pentru grafic)
+        # optimul social al intregului roi (cea mai buna particula gasita vreodata)
+        cea_mai_buna = max(self.roi, key=lambda p: p.fitness)
+        self.optim_social = copie(cea_mai_buna)
 
-        # --- 1. Initializare aleatoare a particulelor ---
-        self.particule = []
-        for _ in range(nr_particule):
-            pozitie = [random.uniform(limite_min[d], limite_max[d])
-                       for d in range(self.dimensiune)]
-            viteza = [random.uniform(-self.viteza_max[d], self.viteza_max[d])
-                      for d in range(self.dimensiune)]
-            self.particule.append(Particula(pozitie, viteza))
-
-        # --- 2. Prima evaluare ---
-        self._evalueaza_toate()
-        self.istoric_fitness.append(self.gbest_fitness)
+        self.iteratie_curenta = 0
+        self.istoric_fitness = [self.optim_social.fitness]  # pentru graficul de convergenta
 
     # ------------------------------------------------------------------
-    # Evaluare
+    # Vecinatati: ce optim social urmeaza particula i?
     # ------------------------------------------------------------------
-    def _evalueaza_toate(self):
-        """Calculeaza fitness-ul fiecarei particule si actualizeaza pbest si gbest."""
-        for p in self.particule:
-            p.fitness = self.functie_fitness(p.pozitie)
-
-            # actualizare pbest
-            if p.fitness > p.best_fitness:
-                p.best_fitness = p.fitness
-                p.best_pozitie = list(p.pozitie)
-
-            # actualizare gbest (pastrat pentru raportare la toate variantele)
-            if p.fitness > self.gbest_fitness:
-                self.gbest_fitness = p.fitness
-                self.gbest_pozitie = list(p.pozitie)
-
-    # ------------------------------------------------------------------
-    # Vecinatati: cine este "liderul" pe care il urmeaza particula i?
-    # ------------------------------------------------------------------
-    def _vecini_social(self, i):
-        """Topologie inel: vecinii sunt particulele cu indici apropiati.
-        Pentru marime 3: i-1, i, i+1 (circular). Nu depinde de pozitie."""
-        n = len(self.particule)
+    def vecini_sociali(self, i):
+        """Vecinatate sociala (inel): particulele cu indici apropiati de i.
+        Pentru marime 3: i-1, i, i+1. Nu depinde de pozitie."""
+        n = len(self.roi)
         raza = self.marime_vecinatate // 2
         return [(i + k) % n for k in range(-raza, raza + 1)]
 
-    def _vecini_geografic(self, i):
-        """Vecinii sunt cele mai apropiate particule in spatiul de cautare
-        (inclusiv particula i, aflata la distanta 0). Se recalculeaza la fiecare iteratie."""
-        xi = self.particule[i].pozitie
+    def vecini_geografici(self, i):
+        """Vecinatate geografica: cele mai apropiate particule de i in spatiul
+        de cautare (inclusiv i). Se recalculeaza de fiecare data."""
         distante = []
-        for j, p in enumerate(self.particule):
-            d = math.dist(xi, p.pozitie)
-            distante.append((d, j))
+        for j, p in enumerate(self.roi):
+            distante.append((math.dist(self.roi[i].pozitie, p.pozitie), j))
         distante.sort()
         return [j for _, j in distante[:self.marime_vecinatate]]
 
-    def _lider(self, i):
-        """Intoarce pozitia pe care trebuie sa o urmeze particula i."""
+    def optim_social_pentru(self, i):
+        """Intoarce optimul social pe care il urmeaza particula i (y^ din curs)."""
         if self.varianta == "gbest":
-            return self.gbest_pozitie
+            return self.optim_social
 
         if self.varianta == "lbest_social":
-            vecini = self._vecini_social(i)
+            vecini = self.vecini_sociali(i)
         elif self.varianta == "lbest_geografic":
-            vecini = self._vecini_geografic(i)
+            vecini = self.vecini_geografici(i)
         else:
             raise ValueError("Varianta necunoscuta: " + self.varianta)
 
-        # cel mai bun pbest dintre vecini
-        cel_mai_bun = max(vecini, key=lambda j: self.particule[j].best_fitness)
-        return self.particule[cel_mai_bun].best_pozitie
+        # cel mai bun optim personal din vecinatate
+        cel_mai_bun = max(vecini, key=lambda j: self.roi[j].optim_personal.fitness)
+        return self.roi[cel_mai_bun].optim_personal
 
     # ------------------------------------------------------------------
-    # O iteratie a algoritmului
+    # O iteratie: corpul buclei "pentru fiecare iteratie" din pseudocod
     # ------------------------------------------------------------------
-    def pas(self):
-        """Executa o iteratie: actualizeaza vitezele si pozitiile, apoi evalueaza."""
+    def iteratie(self):
+        w, c1, c2 = self.parametri.w, self.parametri.c1, self.parametri.c2
 
-        # Liderii se calculeaza INAINTE de a muta particulele,
-        # ca toate particulele sa foloseasca aceeasi "stare" a roiului.
-        lideri = [self._lider(i) for i in range(len(self.particule))]
+        for i, particula in enumerate(self.roi):
+            optim_social = self.optim_social_pentru(i)
 
-        for i, p in enumerate(self.particule):
-            lider = lideri[i]
-            for d in range(self.dimensiune):
+            for d in range(self.problema.dimensiune):
                 r1 = random.random()
                 r2 = random.random()
 
-                inertie = self.w * p.viteza[d]
-                cognitiv = self.c1 * r1 * (p.best_pozitie[d] - p.pozitie[d])
-                social = self.c2 * r2 * (lider[d] - p.pozitie[d])
-                v = inertie + cognitiv + social
+                # actualizare viteza
+                particula.viteza[d] = (w * particula.viteza[d]
+                    + c1 * r1 * (particula.optim_personal.pozitie[d] - particula.pozitie[d])
+                    + c2 * r2 * (optim_social.pozitie[d] - particula.pozitie[d]))
+                particula.viteza[d] = limiteaza(particula.viteza[d],
+                                                -self.viteza_maxima[d], self.viteza_maxima[d])
 
-                # limitare viteza
-                v = max(-self.viteza_max[d], min(self.viteza_max[d], v))
+                # actualizare pozitie
+                particula.pozitie[d] = particula.pozitie[d] + particula.viteza[d]
+                x_min, x_max = self.problema.domeniu(d)
+                particula.pozitie[d] = limiteaza(particula.pozitie[d], x_min, x_max)
 
-                # noua pozitie
-                x = p.pozitie[d] + v
+            # evaluare
+            particula.fitness = self.problema.functie_obiectiv(particula.pozitie)
 
-                # daca a iesit din domeniu, o lipim de margine si ii oprim viteza
-                if x < self.limite_min[d]:
-                    x = self.limite_min[d]
-                    v = 0.0
-                elif x > self.limite_max[d]:
-                    x = self.limite_max[d]
-                    v = 0.0
+            # actualizare optim personal si optim social (">" pentru ca maximizam)
+            if particula.fitness > particula.optim_personal.fitness:
+                particula.optim_personal = copie(particula)
+                if particula.fitness > self.optim_social.fitness:
+                    self.optim_social = copie(particula)
 
-                p.viteza[d] = v
-                p.pozitie[d] = x
+        self.iteratie_curenta += 1
+        self.istoric_fitness.append(self.optim_social.fitness)
 
-        self._evalueaza_toate()
-        self.iteratie += 1
-        self.istoric_fitness.append(self.gbest_fitness)
-
-    def ruleaza(self, nr_iteratii):
-        """Ruleaza algoritmul complet, fara interfata. Intoarce (pozitie, fitness)."""
-        for _ in range(nr_iteratii):
-            self.pas()
-        return self.gbest_pozitie, self.gbest_fitness
+    def optimizare(self):
+        """Ruleaza algoritmul complet, fara interfata. Intoarce optimul social."""
+        for _ in range(self.parametri.numar_iteratii):
+            self.iteratie()
+        return self.optim_social

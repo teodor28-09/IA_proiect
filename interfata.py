@@ -22,7 +22,7 @@ import matplotlib.pyplot as plt
 from matplotlib.widgets import Button, RadioButtons, TextBox
 
 import problema_router as problema
-from pso import PSO
+from pso import PSO, Parametri, Problema
 
 VARIANTE = {
     "gbest": "gbest",
@@ -133,17 +133,15 @@ class Aplicatie:
         nume_fitness, functie_fitness, unitate = self.fitness_selectat()
 
         # ---- aici se creeaza algoritmul; interfata doar il apeleaza ----
-        pso = PSO(functie_fitness=functie_fitness,
-                  limite_min=problema.LIMITE_MIN,
-                  limite_max=problema.LIMITE_MAX,
-                  nr_particule=nr_particule,
+        pso = PSO(Problema(functie_fitness, problema.DOMENII),
+                  Parametri(numar_particule=nr_particule, numar_iteratii=nr_iteratii),
                   varianta=varianta)
 
         self.deseneaza_plan_gol()
         ax = self.ax_plan
         puncte = ax.scatter([], [], s=40, c="blue", edgecolors="white", zorder=5, label="particule")
         sageti = None
-        cel_mai_bun = ax.scatter([], [], s=250, c="red", marker="*", edgecolors="black", zorder=6, label="gbest")
+        cel_mai_bun = ax.scatter([], [], s=250, c="red", marker="*", edgecolors="black", zorder=6, label="optim social")
         ax.legend(loc="upper right", fontsize=8)
         linie_conv, = self.ax_conv.plot([], [], color="tab:blue")
         self.ax_conv.set_xlim(0, nr_iteratii)
@@ -154,33 +152,33 @@ class Aplicatie:
                 break
 
             # --- desenam starea curenta a roiului ---
-            xs = [p.pozitie[0] for p in pso.particule]
-            ys = [p.pozitie[1] for p in pso.particule]
-            vx = [p.viteza[0] for p in pso.particule]
-            vy = [p.viteza[1] for p in pso.particule]
+            xs = [p.pozitie[0] for p in pso.roi]
+            ys = [p.pozitie[1] for p in pso.roi]
+            vx = [p.viteza[0] for p in pso.roi]
+            vy = [p.viteza[1] for p in pso.roi]
             puncte.set_offsets(list(zip(xs, ys)))
             if sageti is not None:
                 sageti.remove()
             sageti = ax.quiver(xs, ys, vx, vy, angles="xy", scale_units="xy", scale=1, color="blue", alpha=0.4, width=0.003)
-            cel_mai_bun.set_offsets([pso.gbest_pozitie])
+            cel_mai_bun.set_offsets([pso.optim_social.pozitie])
 
             istoric = pso.istoric_fitness
             linie_conv.set_data(range(len(istoric)), istoric)
             self.ax_conv.set_ylim(min(istoric) - 2, max(istoric) + 2)
-            ax.set_title(f"{self.radio.value_selected} | iteratia {pso.iteratie} | "
-                         f"cel mai bun: {pso.gbest_fitness:.1f} {unitate} la "
-                         f"({pso.gbest_pozitie[0]:.2f}, {pso.gbest_pozitie[1]:.2f}) m")
+            ax.set_title(f"{self.radio.value_selected} | iteratia {pso.iteratie_curenta} | "
+                         f"cel mai bun: {pso.optim_social.fitness:.1f} {unitate} la "
+                         f"({pso.optim_social.pozitie[0]:.2f}, {pso.optim_social.pozitie[1]:.2f}) m")
             plt.pause(0.08)
 
-            if pso.iteratie < nr_iteratii:
-                pso.pas()   # <-- O iteratie a algoritmului PSO
+            if pso.iteratie_curenta < nr_iteratii:
+                pso.iteratie()   # <-- O iteratie a algoritmului PSO
 
         self.ruleaza = False
         if plt.fignum_exists(self.fig.number):
-            self.deseneaza_semnal(pso.gbest_pozitie)
+            self.deseneaza_semnal(pso.optim_social.pozitie)
             print(f"[{nume_fitness} | {varianta}] Rezultat: router la "
-                  f"({pso.gbest_pozitie[0]:.2f}, {pso.gbest_pozitie[1]:.2f}) m, "
-                  f"fitness {pso.gbest_fitness:.2f} {unitate}")
+                  f"({pso.optim_social.pozitie[0]:.2f}, {pso.optim_social.pozitie[1]:.2f}) m, "
+                  f"fitness {pso.optim_social.fitness:.2f} {unitate}")
 
     def deseneaza_semnal(self, pozitie):
         ax = self.ax_semnal

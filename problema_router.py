@@ -101,8 +101,8 @@ PUNCTE = np.column_stack([_GX.ravel(), _GY.ravel()])   # matrice N x 2
 FORMA_GRILA = _GX.shape                                 # (randuri, coloane)
 
 # Limitele spatiului de cautare pentru PSO: routerul poate fi oriunde in apartament
-LIMITE_MIN = [0.0, 0.0]
-LIMITE_MAX = [LATIME, INALTIME]
+# Domeniul fiecarui parametru: x in [0, LATIME], y in [0, INALTIME]
+DOMENII = [(0.0, LATIME), (0.0, INALTIME)]
 
 
 def _produs_vectorial(ax, ay, bx, by):
