@@ -29,22 +29,15 @@ de linia router-punct.
 
 import numpy as np
 
-# ----------------------------------------------------------------------
-# Dimensiunile apartamentului (metri)
-# ----------------------------------------------------------------------
 LATIME = 20.0
 INALTIME = 12.0
 
-# ----------------------------------------------------------------------
-# Parametrii modelului de propagare
-# ----------------------------------------------------------------------
 P_TX = 20.0           # puterea de emisie a routerului (dBm)
 PL0 = 40.0            # pierderea la 1 metru (dB), tipic pentru 2.4 GHz
 N_EXPONENT = 3.0      # exponentul de pierdere pentru interior (2 = spatiu liber)
 PRAG_SEMNAL = -58.0   # dBm: sub aceasta valoare consideram semnalul prea slab
                       # (prag strict, pentru streaming/video-call de calitate)
 
-# Atenuarea tipurilor de pereti (dB)
 BETON = 12.0
 CARAMIDA = 7.0
 RIGIPS = 3.0
@@ -100,9 +93,6 @@ _GX, _GY = np.meshgrid(_xs, _ys)
 PUNCTE = np.column_stack([_GX.ravel(), _GY.ravel()])   # matrice N x 2
 FORMA_GRILA = _GX.shape                                 # (randuri, coloane)
 
-# Limitele spatiului de cautare pentru PSO: routerul poate fi oriunde in apartament
-# Domeniul fiecarui parametru: x in [0, LATIME], y in [0, INALTIME]
-DOMENII = [(0.0, LATIME), (0.0, INALTIME)]
 
 
 def _produs_vectorial(ax, ay, bx, by):
@@ -153,7 +143,6 @@ def calculeaza_semnal(router, puncte=PUNCTE):
 def fitness_acoperire(pozitie):
     """
     FUNCTIA DE FITNESS 1.
-    pozitie = [x, y] a routerului.
     Intoarce procentul de suprafata acoperita (0..100) - de maximizat.
     """
     semnal = calculeaza_semnal(pozitie)
@@ -164,9 +153,7 @@ def fitness_acoperire(pozitie):
 def fitness_semnal_minim(pozitie):
     """
     FUNCTIA DE FITNESS 2.
-    pozitie = [x, y] a routerului.
     Intoarce semnalul (dBm) din cel mai slab punct al apartamentului - de maximizat.
-    Ex: -70 este mai bun decat -85, pentru ca cel mai prost colt are semnal mai bun.
     """
     semnal = calculeaza_semnal(pozitie)
     return float(np.min(semnal))
