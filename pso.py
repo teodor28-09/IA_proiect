@@ -133,7 +133,10 @@ class PSO:
         Pentru marime 3: i-1, i, i+1. Nu depinde de pozitie."""
         n = len(self.roi)
         raza = self.marime_vecinatate // 2
-        return [(i + k) % n for k in range(-raza, raza + 1)]
+        vecini = []
+        for k in range(-raza, raza + 1):
+            vecini.append((i + k) % n)
+        return vecini
 
     def vecini_geografici(self, i):
         """Vecinatate geografica: cele mai apropiate particule de i in spatiul
@@ -142,7 +145,10 @@ class PSO:
         for j, p in enumerate(self.roi):
             distante.append((math.dist(self.roi[i].pozitie, p.pozitie), j))
         distante.sort()
-        return [j for _, j in distante[:self.marime_vecinatate]]
+        vecini = []
+        for _, j in distante[:self.marime_vecinatate]:
+            vecini.append(j)
+        return vecini
 
     def optim_social_pentru(self, i):
         """Intoarce optimul social pe care il urmeaza particula i (y^ din curs)."""
